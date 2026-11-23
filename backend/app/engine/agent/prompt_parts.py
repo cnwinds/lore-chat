@@ -126,6 +126,14 @@ def copy_tag_history(msg: dict) -> dict:
     return tag(dict(msg), "history")
 
 
+# 只有主人本轮发来的媒体必须用看得见的模型；历史里的、工具取回给助手看的，挑不到就只给路径
+_OPTIONAL_MEDIA_KINDS = frozenset({"history", "tool_result"})
+
+
+def media_is_optional(msg: dict) -> bool:
+    return any(p.get("kind") in _OPTIONAL_MEDIA_KINDS for p in msg.get(PARTS_KEY) or [])
+
+
 def fallback_parts_for_message(msg: dict) -> list[dict[str, Any]]:
     """采集时无 _parts 的兜底块。"""
     role = str(msg.get("role") or "")

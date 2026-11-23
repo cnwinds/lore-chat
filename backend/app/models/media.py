@@ -50,6 +50,36 @@ class MediaPart:
     video_options: VideoOptions | None = None
 
 
+@dataclass
+class MediaBudget:
+    """一次请求还能送入模型的图片 / 视频数；images 为 None 表示不限。"""
+
+    images: int | None
+    videos: int
+
+    @classmethod
+    def for_candidate(cls, candidate: ModelCandidate) -> MediaBudget:
+        max_images = candidate.max_images
+        return cls(
+            images=max_images if max_images is not None and max_images > 0 else None,
+            videos=max(1, int(candidate.max_videos or 1)),
+        )
+
+    def take_image(self) -> bool:
+        if self.images is None:
+            return True
+        if self.images <= 0:
+            return False
+        self.images -= 1
+        return True
+
+    def take_video(self) -> bool:
+        if self.videos <= 0:
+            return False
+        self.videos -= 1
+        return True
+
+
 def sniff_video_mime(path: Path) -> str | None:
     try:
         head = path.read_bytes()[:32]
@@ -260,48 +290,50 @@ def build_user_content_with_media(
     kb_path: Path,
     public_base_url: str | None,
     signing_secret: str,
+    budget: MediaBudget | None = None,
 ) -> str | list[dict[str, Any]]:
-    """返回 OpenAI-style content：无 multimodal 则纯字符串；否则 parts 列表。"""
+    """返回 OpenAI-style content：无 multimodal 则纯字符串；否则 parts 列表。
+
+    budget 由调用方跨消息共享时，上限按整次请求计；不传则只按本消息计。
+    """
+    budget = budget or MediaBudget.for_candidate(candidate)
     image_rels: list[str] = []
     video_rels: list[str] = []
     other: list[str] = []
+    missing: list[str] = []
     dropped_videos: list[str] = []
     dropped_images: list[str] = []
 
-    max_videos = max(1, int(candidate.max_videos or 1))
-    max_images = candidate.max_images
-    seen_videos = 0
-    seen_images = 0
-
     for p in attachment_paths:
         kind = _classify_attachment(p, kb_path)
-        if kind == "image" and is_vision_image_path(p):
-            if max_images is not None and max_images > 0 and seen_images >= max_images:
-                dropped_images.append(p)
-            else:
+        is_media = kind == "video" or (kind == "image" and is_vision_image_path(p))
+        if is_media and not (kb_path / p).resolve().is_file():
+            missing.append(p)
+        elif kind == "image" and is_vision_image_path(p):
+            if budget.take_image():
                 image_rels.append(p)
-                seen_images += 1
+            else:
+                dropped_images.append(p)
         elif kind == "video":
-            if seen_videos < max_videos:
+            if budget.take_video():
                 video_rels.append(p)
-                seen_videos += 1
             else:
                 dropped_videos.append(p)
-        elif kind == "image":
-            other.append(p)
         else:
             other.append(p)
 
     footnotes: list[str] = []
     if other:
         footnotes.append("（附件：" + "、".join(other) + "）")
+    if missing:
+        footnotes.append("（附件已不存在：" + "、".join(missing) + "）")
     if dropped_images:
         footnotes.append(
-            "（图片附件超出本消息上限未能送入模型：" + "、".join(dropped_images) + "）"
+            "（图片附件超出本次请求上限未能送入模型：" + "、".join(dropped_images) + "）"
         )
     if dropped_videos:
         footnotes.append(
-            "（视频附件超出本消息上限未能送入模型：" + "、".join(dropped_videos) + "）"
+            "（视频附件超出本次请求上限未能送入模型：" + "、".join(dropped_videos) + "）"
         )
     if image_rels and not candidate.image:
         footnotes.append(

@@ -106,8 +106,8 @@ _Avoid_: 经 ModelSettingsTab barrel re-export Search/Image 类型或 providerPr
 **模型能力（caps）**：thinking / image / image_wire / video / video_wire / max_videos / max_images / thinking_protocol / effort_options 的权威解析在 `catalog.lookup_capabilities`；设置页经 `GET /api/admin/model-capabilities`（`resolveModelCaps`）。lookup 失败用保守默认。
 _Avoid_: 在前端再写一份前缀启发表；用本地 `supportedEfforts` 臆造档位
 
-**聊天附件（图片/视频）**：用户消息仍用 `attachments: string[]`（KB 相对路径）。后端 `media.build_user_content_with_media` 物化为 OpenAI-compatible `image_url` / `video_url`；能力由 `catalog` 声明 `video` / `max_videos` / `max_images`。默认每消息最多 1 个视频；单视频上传上限 50MB（前后端一致）；`video_wire=data` 时文件超过 20MB 且配置了 `public_base_url` 则优先 signed URL。Composer 经 `useChatChainMediaCaps` + `resolveModelCaps` 读取链能力并提示。
-_Avoid_: 在 Chat 直接读未 enrich 的 `chat_models` 字段臆断能力；绕过 `kb/import` 大小校验传超大视频
+**聊天附件（图片/视频）**：用户消息仍用 `attachments: string[]`（KB 相对路径）。后端 `media.build_user_content_with_media` 物化为 OpenAI-compatible `image_url` / `video_url`；能力由 `catalog` 声明 `video` / `max_videos` / `max_images`。默认每消息最多 1 个视频；单视频上传上限 50MB（前后端一致）；`video_wire=data` 时文件超过 20MB 且配置了 `public_base_url` 则优先 signed URL。Composer 经 `useChatChainMediaCaps` + `resolveModelCaps` 读取链能力并提示。附件属于消息，不属于回合：`llm_history` 把用户消息的 `attachments` 一并投影，最近 3 条带附件的用户消息原样交给物化层，更早的折成路径写进正文。`_materialize` 按整次请求从新到旧分配 `max_images` / `max_videos`（本轮先占），超出或文件已删的只写路径。选模时本轮附件是硬要求；历史里还带着的图片 / 视频只是偏好，先挑看得见的候选，挑不到照常选。助手 `read` 知识库图片（PNG / JPEG / GIF / WebP）时结果顶层带 `view_images`，工具循环在工具结果之后补一条【查看图片】user 消息挂上附件（tool 消息只能放文字），块标签 `tool_result`，选模同样只算偏好（`prompt_parts.media_is_optional`）；读会话时消息带 `attachments` 路径，上一段的图也能找回来看。
+_Avoid_: 在 Chat 直接读未 enrich 的 `chat_models` 字段臆断能力；绕过 `kb/import` 大小校验传超大视频；历史只投影文字、把附件当本轮入参（模型过一轮就看不见图）；历史附件或工具取回的图硬要求识图模型，让它卡住整轮；把图片塞进 tool 消息
 
 **发送队列**：流式输出时输入框仍可编辑；发送进入按会话隔离的队列（`localStorage`，上限 20）。默认时机 **defer**（当前 turn `done` 后 FIFO/`begin_turn`）；可改为 **inject**（不中断 turn，在 tool 结果回写后、下次 LLM 前插入；无窗口则降级 defer）。「与下一条合并」将同策略相邻项合成一条用户消息。空闲且队列空则直发；停止只中断当前 turn；失败暂停刷队；若回合以未回答的 `ask_user` 征询结束则暂停刷队，待用户作答后再续。前端编排在 `useOutboundOrchestrator`；策略纯函数在 `outboundQueue`。
 _Avoid_: 流式中锁死输入；同会话并行多个 running turn；inject 打断当前生成；征询未答时自动刷队；在 `Chat.tsx` 再堆 flush/inject 状态机

@@ -29,7 +29,11 @@ from app.models.cooldown import (
 from app.models.effort import format_model_label
 from app.models.router import NoCandidateAvailable, Selection, select_candidate
 from app.models.thinking import thinking_request_kwargs
-from app.models.media import build_user_content_with_media, messages_need_multimodal
+from app.models.media import (
+    MediaBudget,
+    build_user_content_with_media,
+    messages_need_multimodal,
+)
 from app.models.vision import attachment_signing_secret
 
 _log = get_logger("llm")
@@ -308,25 +312,36 @@ class OpenAILLMClient:
         from app.engine.agent.prompt_parts import PARTS_KEY
 
         messages = consolidate_system_messages(messages)
+        # 模型的图片 / 视频上限按整次请求计，从新到旧分配：本轮附件先占，历史里较早的超出后只留路径
+        media_content: dict[int, Any] = {}
+        budget: MediaBudget | None = None
+        for i in range(len(messages) - 1, -1, -1):
+            m = messages[i]
+            att_list = list(m.get("attachments") or [])
+            if m.get("role") != "user" or not att_list:
+                continue
+            if budget is None:
+                budget = MediaBudget.for_candidate(candidate)
+            text = m.get("content")
+            if not isinstance(text, str):
+                text = str(text or "")
+            media_content[i] = build_user_content_with_media(
+                text,
+                att_list,
+                candidate=candidate,
+                kb_path=Path(self.settings.kb_path),
+                public_base_url=self.settings.public_base_url,
+                signing_secret=self._signing_secret(),
+                budget=budget,
+            )
         out: list[dict] = []
         annotations: list[dict] = []
-        for m in messages:
+        for i, m in enumerate(messages):
             msg = dict(m)
             parts = list(msg.pop(PARTS_KEY, None) or [])
-            attachments = msg.pop("attachments", None)
-            att_list = list(attachments or [])
-            if msg.get("role") == "user" and att_list:
-                text = msg.get("content")
-                if not isinstance(text, str):
-                    text = str(text or "")
-                msg["content"] = build_user_content_with_media(
-                    text,
-                    att_list,
-                    candidate=candidate,
-                    kb_path=Path(self.settings.kb_path),
-                    public_base_url=self.settings.public_base_url,
-                    signing_secret=self._signing_secret(),
-                )
+            att_list = list(msg.pop("attachments", None) or [])
+            if i in media_content:
+                msg["content"] = media_content[i]
             out.append(msg)
             annotations.append({"parts": parts, "attachments": att_list})
         return out, annotations
@@ -375,21 +390,39 @@ class OpenAILLMClient:
         messages: list[dict],
         exclude_ids: set[str] | None = None,
     ) -> Selection:
+        from app.engine.agent.prompt_parts import media_is_optional
+
         chain = _chain_from_big(big)
-        require_image = _messages_need_image(
-            messages, kb_path=Path(self.settings.kb_path)
-        )
-        require_video = _messages_need_video(
-            messages, kb_path=Path(self.settings.kb_path)
-        )
-        sel = select_candidate(
-            self.settings,
-            chain,
-            self.cooldown,
-            require_image=require_image,
-            require_video=require_video,
-            exclude_ids=exclude_ids,
-        )
+        kb = Path(self.settings.kb_path)
+        required = [m for m in messages if not media_is_optional(m)]
+        optional = [m for m in messages if media_is_optional(m)]
+        require_image = _messages_need_image(required, kb_path=kb)
+        require_video = _messages_need_video(required, kb_path=kb)
+        # 可选媒体只是偏好：先挑看得见的模型，挑不到就照常选，不能卡住整轮
+        prefer_image = require_image or _messages_need_image(optional, kb_path=kb)
+        prefer_video = require_video or _messages_need_video(optional, kb_path=kb)
+        sel: Selection | None = None
+        if (prefer_image, prefer_video) != (require_image, require_video):
+            try:
+                sel = select_candidate(
+                    self.settings,
+                    chain,
+                    self.cooldown,
+                    require_image=prefer_image,
+                    require_video=prefer_video,
+                    exclude_ids=exclude_ids,
+                )
+            except NoCandidateAvailable:
+                sel = None
+        if sel is None:
+            sel = select_candidate(
+                self.settings,
+                chain,
+                self.cooldown,
+                require_image=require_image,
+                require_video=require_video,
+                exclude_ids=exclude_ids,
+            )
         self.last_selection = sel
         return sel
 

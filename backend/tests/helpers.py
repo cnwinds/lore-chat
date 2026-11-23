@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from app.config import Settings
 from app.engine.conversations import ConversationStore
 from app.engine.knowledge_writer import KnowledgeWriter
 from app.engine.memory.resolver import SlotAction
@@ -56,6 +57,32 @@ def make_writer(repo: KnowledgeRepo, tmp_path, *, embed_dim: int = 8) -> Knowled
     search_index = make_search_index(tmp_path, llm)
     idx = Indexer(search_index, system_prefixes=("系统/",))
     return KnowledgeWriter(repo, idx)
+
+
+def text_then_vision_chain(kb, *, with_vision: bool) -> Settings:
+    """chat 链首位不识图，可选第二位识图，用来测选模对图片的偏好与回退。"""
+    models = [
+        {
+            "id": "text-only",
+            "model": "u2-flash",
+            "api_key": "k",
+            "base_url": "https://example.com/v1",
+            "image": False,
+            "video": False,
+        }
+    ]
+    if with_vision:
+        models.append(
+            {
+                "id": "vision",
+                "model": "gpt-4o",
+                "api_key": "k",
+                "base_url": "https://example.com/v1",
+                "image": True,
+                "video": False,
+            }
+        )
+    return Settings(kb_path=kb, chat_models=models)
 
 
 def scripted_memory_extractor(*actions: SlotAction):

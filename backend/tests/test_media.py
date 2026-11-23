@@ -231,7 +231,7 @@ def test_build_content_dropped_videos_footnote(tmp_path: Path):
     assert isinstance(content, list)
     assert sum(1 for p in content if p.get("type") == "video_url") == 1
     text = next(p["text"] for p in content if p.get("type") == "text")
-    assert "超出本消息上限" in text
+    assert "超出本次请求上限" in text
     assert "v1.mp4" in text
 
 
@@ -262,7 +262,7 @@ def test_build_content_max_images_limit(tmp_path: Path):
     assert isinstance(content, list)
     assert sum(1 for p in content if p.get("type") == "image_url") == 2
     text = next(p["text"] for p in content if p.get("type") == "text")
-    assert "超出本消息上限" in text
+    assert "超出本次请求上限" in text
 
 
 def test_build_content_video_signed_url_wire(tmp_path: Path):

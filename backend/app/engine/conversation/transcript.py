@@ -24,6 +24,9 @@ _TURN_OUTPUT_TOOLS = frozenset(
 _SANDBOX_OUTPUT_TOOLS = frozenset({"sandbox_run", "sandbox_stop"})
 # 每次命令最多 20 条，一轮多次命令合并后仍要限长，否则每轮 history 都背着长清单
 _SANDBOX_OUTPUTS_MAX = 30
+# 最近几条带附件的用户消息把附件交给物化层（按模型能力送图或写路径）；更早的只留路径，
+# 否则长会话每次请求都要重发全部图片
+_LIVE_ATTACHMENT_MESSAGES = 3
 
 
 class ConversationTranscript:
@@ -323,6 +326,7 @@ class ConversationTranscript:
         """将已保存的对话转为 LLM 多轮 messages（不含本轮尚未保存的用户消息）。
 
         按应者重映射：同伴入站包成 user；应者自己的 assistant 仍是 assistant。
+        用户消息的附件跟着消息走（`attachments`），由物化层按模型能力决定送图还是写路径。
         """
         from app.engine.rooms.types import format_peer_message
 
@@ -338,7 +342,12 @@ class ConversationTranscript:
                     candidates.append({"role": "assistant", "content": text})
             elif role == "user":
                 text = (msg.get("text") or "").strip()
-                if not text:
+                attachments = (
+                    []
+                    if speaker_kind in ("role", "system")
+                    else cls._message_attachments(msg)
+                )
+                if not text and not attachments:
                     continue
                 if speaker_kind == "role":
                     if responding and speaker_id == responding:
@@ -359,11 +368,15 @@ class ConversationTranscript:
                         {"role": "user", "content": f"【系统通知】\n\n{text}"}
                     )
                 else:
-                    candidates.append({"role": "user", "content": text})
+                    item: dict = {"role": "user", "content": text}
+                    if attachments:
+                        item["attachments"] = attachments
+                    candidates.append(item)
 
         user_indices = [i for i, m in enumerate(candidates) if m["role"] == "user"]
         if len(user_indices) > max_turns:
             candidates = candidates[user_indices[-max_turns] :]
+        cls._retire_old_attachments(candidates)
 
         while candidates:
             total = sum(len(m["content"]) for m in candidates)
@@ -371,6 +384,29 @@ class ConversationTranscript:
                 break
             candidates.pop(0)
         return candidates
+
+    @staticmethod
+    def _message_attachments(msg: dict) -> list[str]:
+        return [
+            p
+            for p in msg.get("attachments") or []
+            if isinstance(p, str) and p.strip()
+        ]
+
+    @staticmethod
+    def _retire_old_attachments(messages: list[dict]) -> None:
+        """超出最近几条的附件折成路径写进正文：模型仍知道发过什么，只是不再随请求重发。"""
+        live = 0
+        for m in reversed(messages):
+            paths = m.get("attachments")
+            if not paths:
+                continue
+            if live < _LIVE_ATTACHMENT_MESSAGES:
+                live += 1
+                continue
+            del m["attachments"]
+            note = "（较早的附件，只保留路径：" + "、".join(paths) + "）"
+            m["content"] = "\n\n".join(p for p in (note, m["content"]) if p)
 
     @classmethod
     def render_history_blocks(cls, messages: list[dict]) -> str:

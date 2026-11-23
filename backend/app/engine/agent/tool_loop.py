@@ -652,6 +652,7 @@ class AgentToolLoop:
             text=str(result.content or ""),
         )
         messages.append(assistant_msg)
+        viewed: list[str] = []
         for tc, out, _ in outputs:
             body = self._serialize_tool_output(out)
             tool_msg: dict = {
@@ -661,6 +662,20 @@ class AgentToolLoop:
             }
             tag(tool_msg, "tool_result", label=f"结果 {tc.name}", text=body)
             messages.append(tool_msg)
+            for p in out.get("view_images") or []:
+                if isinstance(p, str) and p not in viewed:
+                    viewed.append(p)
+        if viewed:
+            messages.append(self._media_view_message(viewed))
+
+    @staticmethod
+    def _media_view_message(paths: list[str]) -> dict:
+        # tool 消息只能放文字，图片只能挂在随后的 user 消息上；须写明不是主人发言
+        content = "【查看图片】工具取回的图片，不是主人发言：\n" + "\n".join(
+            f"- {p}" for p in paths
+        )
+        msg: dict = {"role": "user", "content": content, "attachments": list(paths)}
+        return tag(msg, "tool_result", label="查看图片", text=content)
 
     @staticmethod
     def _serialize_tool_output(out: dict) -> str:

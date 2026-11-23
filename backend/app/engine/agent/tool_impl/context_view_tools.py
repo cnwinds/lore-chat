@@ -32,6 +32,7 @@ from app.engine.memory.cards import parse_scope
 from app.engine.agent.tool_impl.doc_read_guard import DocReadGuard
 from app.engine.disclosure import DisclosureWindows
 from app.index.extract import extract_text
+from app.models.vision import is_vision_image_path, sniff_image_mime
 from app.storage.kb_text_files import is_kb_text_file
 from app.time import normalize_search_ts
 
@@ -449,6 +450,9 @@ class ContextViewTools:
             "items": items,
             "sources": all_sources,
         }
+        view_images = [p for item in items for p in item.pop("view_images", None) or []]
+        if view_images:
+            out["view_images"] = view_images
         if skipped_over:
             out["skipped"] = skipped_over
         return out
@@ -681,6 +685,12 @@ class ContextViewTools:
             "size": size,
             "mime": mime or "application/octet-stream",
         }
+        sniffed = sniff_image_mime(abs_p) if is_vision_image_path(path) else None
+        if sniffed:
+            out["summary"] = f"图片 {path}（{size} 字节），原图附在随后的【查看图片】消息里"
+            out["mime"] = sniffed
+            out["view_images"] = [path]
+            return out
         extracted = extract_text(abs_p)
         if extracted.strip():
             offset = args.get("offset", 0)

@@ -81,16 +81,18 @@ def _pack_messages(rows: list[dict], *, max_chars: int) -> tuple[list[dict], int
             masked = masked[:budget]
             truncated = True
         used += len(masked)
-        out_messages.append(
-            {
-                "message_id": row["id"],
-                "role": row["role"],
-                "ts": row.get("ts"),
-                "text": masked,
-                "offset_version": "unicode-codepoint-v1",
-                "source_available": True,
-            }
-        )
+        item = {
+            "message_id": row["id"],
+            "role": row["role"],
+            "ts": row.get("ts"),
+            "text": masked,
+            "offset_version": "unicode-codepoint-v1",
+            "source_available": True,
+        }
+        attachments = [p for p in row.get("attachments") or [] if isinstance(p, str) and p]
+        if attachments:
+            item["attachments"] = attachments
+        out_messages.append(item)
         if truncated:
             break
     return out_messages, used, truncated
