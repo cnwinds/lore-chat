@@ -66,7 +66,7 @@ Lore 把沉淀下来的知识以 **Markdown 纯文本**写在本机目录里，�
 
 ## 在线演示
 
-完整演示站（访客只读）：[https://lore-chat.x.ddnsto.com/](https://lore-chat.x.ddnsto.com/)
+完整演示站（访客只读）：[https://lore-demo.ai-news.top/](https://lore-demo.ai-news.top/)
 
 ## 快速开始
 
