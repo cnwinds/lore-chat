@@ -67,8 +67,10 @@ def _reindex(kb_path: Path) -> None:
     from app.backup.reindex import reindex_all
     from app.config import Settings
     from app.deps import build_container
+    from app.settings_store import load_effective_settings
 
-    settings = Settings(kb_path=kb_path)
+    # 须叠 .kb/settings.json，否则只有 env 底里的 legacy embed 名、无 base_url
+    settings = load_effective_settings(Settings(kb_path=kb_path))
     reindex_all(build_container(settings))
 
 

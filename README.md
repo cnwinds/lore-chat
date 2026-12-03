@@ -60,6 +60,10 @@ Lore 支持配置不同的聊天、视觉与生图模型，并可在候选模型
 
 `Lore` 不是一串功能的缩写。它隐喻的是人与 AI 在长期协作中共同积累的上下文、方法和理解：零散的对话不再随窗口关闭而消失，而是逐渐长成只属于你的知识与能力体系。
 
+## 在线演示
+
+完整演示站（访客只读）：[https://lore-demo.ai-news.top/](https://lore-demo.ai-news.top/)
+
 ## 快速开始
 
 需要 [Docker](https://docs.docker.com/get-docker/) / Docker Desktop。

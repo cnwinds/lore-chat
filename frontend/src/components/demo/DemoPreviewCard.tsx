@@ -41,7 +41,7 @@ export function DemoPreviewCard({ preview }: { preview: DemoPreview }) {
       </div>
       {preview.content && (
         <div className="demo-preview-card__body">
-          <MarkdownContent text={preview.content} />
+          <MarkdownContent>{preview.content}</MarkdownContent>
         </div>
       )}
     </div>
